@@ -3,8 +3,11 @@
 <img class="filament-hidden" src="https://raw.githubusercontent.com/asignua/filament-image-annotations/v1.3.1/art/cover.jpg" alt="Filament Image Annotations">
 
 [![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/badges/StandWithUkraine.svg)](https://stand-with-ukraine.pp.ua)
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/asignua/filament-image-annotations.svg?style=flat-square)](https://packagist.org/packages/asignua/filament-image-annotations)
 [![Tests](https://img.shields.io/github/actions/workflow/status/asignua/filament-image-annotations/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/asignua/filament-image-annotations/actions/workflows/tests.yml)
-[![License](https://img.shields.io/packagist/l/asignua/filament-image-annotations.svg?style=flat-square)](LICENSE.md)
+[![Total Downloads](https://img.shields.io/packagist/dt/asignua/filament-image-annotations.svg?style=flat-square)](https://packagist.org/packages/asignua/filament-image-annotations)
+[![License](https://img.shields.io/packagist/l/asignua/filament-image-annotations.svg?style=flat-square)](https://github.com/asignua/filament-image-annotations/blob/main/LICENSE.md)
+[![Plumb score](https://plumbphp.dev/badges/asignua/filament-image-annotations/composite.svg)](https://plumbphp.dev/asignua/filament-image-annotations)
 
 Draw **arrows, rectangles, ellipses, polygons, lines, freehand pen strokes, a highlighter and text** over any image in a Filament 5
 panel, without touching the file. The annotations are a separate, tiny JSON layer in their own table: the original image
@@ -448,6 +451,8 @@ See [CHANGELOG.md](CHANGELOG.md).
 - [Themes](https://filamentphp.com/plugins/asign-themes) — per-user and per-panel colour themes
 
 All plugins: <https://filamentphp.com/plugins?q=asign>
+
+Catalogue of free and commercial plugins: <https://asign.tech/en/plugins>
 
 ## License
 
