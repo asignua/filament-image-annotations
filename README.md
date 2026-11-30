@@ -281,14 +281,31 @@ readable).
 
 **UUID / ULID keys.** Records with integer, UUID and ULID keys can all be annotated: `annotatable_id` is a string column
 (64 characters) since 1.5, and `user_id` takes its type from the user model (`user_model`, or the default auth
-provider's model: bigint, UUID with `HasUuids`, ULID with `HasUlids`), so set that before migrating. On the model both
-read back as an int for integer keys and as the string otherwise; compare keys with `Support\Keys::same()`.
+provider's model: bigint, UUID with `HasUuids`, ULID with `HasUlids`, `string(64)` for any other string key), so set
+that before migrating. On the model both read back as an int for a canonical integer (`"42"`, not `"000123"`) and as
+the string otherwise; compare keys with `Support\Keys::same()`, and turn an outside key into a model's key type with
+`Support\Keys::forModel()`. `HasImageAnnotations::imageAnnotations()` binds the record key as a string, lazy and eager
+(`Relations\StringKeyMorphMany`), so integer-keyed records work on PostgreSQL too, which does not compare a varchar
+column with an integer. If you define a relation to `ImageAnnotation` yourself, build it the same way:
+
+```php
+use Asignua\FilamentImageAnnotations\Models\ImageAnnotation;
+use Asignua\FilamentImageAnnotations\Relations\StringKeyMorphMany;
+
+public function annotations(): StringKeyMorphMany
+{
+    $instance = $this->newRelatedInstance(ImageAnnotation::class);
+
+    return new StringKeyMorphMany($instance->newQuery(), $this, $instance->qualifyColumn('annotatable_type'), $instance->qualifyColumn('annotatable_id'), $this->getKeyName());
+}
+```
 
 **Upgrading to 1.5.** An install made before 1.5 keeps working as it is. Only if you annotate records keyed by a UUID /
 ULID, or your user model has such a key, publish and run the new optional migration
 `change_keys_to_string_on_image_annotations_table`: it turns `annotatable_id` into a string (existing ids stay, `42` →
 `"42"`) and `user_id` into the user model's key type when that is not an integer. It does nothing on a table that
-already has those columns.
+already has those columns. On PostgreSQL an integer `user_id` cannot be cast to `uuid`: for a `HasUuids` user model the
+old integer ids (which named users of an integer user table) are cleared.
 
 ```bash
 php artisan vendor:publish --tag=filament-image-annotations-migrations   # the migrations you already have are kept

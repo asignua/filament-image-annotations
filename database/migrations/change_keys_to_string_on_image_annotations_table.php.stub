@@ -22,15 +22,24 @@ return new class extends Migration
             return;
         }
 
-        Schema::table($this->tableName(), function (Blueprint $table) use ($user, $changeUser): void {
+        // PostgreSQL has no cast from an integer to uuid: the column is retyped below, and the old integer ids (they
+        // named users of an integer user table, never a UUID user) are cleared.
+        $uuidOnPostgres = $changeUser && $this->userKeyKind($user) === 'uuid' && Schema::getConnection()->getDriverName() === 'pgsql';
+
+        Schema::table($this->tableName(), function (Blueprint $table) use ($user, $changeUser, $uuidOnPostgres): void {
             if (!$this->isString('annotatable_id')) {
                 $table->string('annotatable_id', 64)->change();
             }
 
-            if ($changeUser && $user !== null) {
-                $table->foreignIdFor($user, 'user_id')->nullable()->change();
+            if ($changeUser && !$uuidOnPostgres) {
+                $this->userColumn($table, $user)->nullable()->change();
             }
         });
+
+        if ($uuidOnPostgres) {
+            $connection = Schema::getConnection();
+            $connection->statement('alter table '.$connection->getQueryGrammar()->wrapTable($this->tableName()).' alter column "user_id" type uuid using null');
+        }
     }
 
     public function down(): void
@@ -46,6 +55,38 @@ return new class extends Migration
     private function tableName(): string
     {
         return (string) config('filament-image-annotations.table', 'image_annotations');
+    }
+
+    /**
+     * `user_id` in the user model's key type: bigint for an integer key, char(26) with HasUlids, uuid with HasUuids,
+     * and string(64) for any other string key (a native uuid column, as on PostgreSQL, cannot hold it). No foreign key.
+     */
+    private function userColumn(Blueprint $table, ?\Illuminate\Database\Eloquent\Model $user): \Illuminate\Database\Schema\ColumnDefinition
+    {
+        return match ($this->userKeyKind($user)) {
+            'int' => $table->foreignId('user_id'),
+            'ulid' => $table->foreignUlid('user_id', 26),
+            'uuid' => $table->foreignUuid('user_id'),
+            default => $table->string('user_id', 64),
+        };
+    }
+
+    /**
+     * @return 'int'|'ulid'|'uuid'|'string'
+     */
+    private function userKeyKind(?\Illuminate\Database\Eloquent\Model $user): string
+    {
+        if ($user === null || in_array($user->getKeyType(), ['int', 'integer'], true)) {
+            return 'int';
+        }
+
+        $traits = class_uses_recursive($user);
+
+        return match (true) {
+            isset($traits[\Illuminate\Database\Eloquent\Concerns\HasUlids::class]) => 'ulid',
+            isset($traits[\Illuminate\Database\Eloquent\Concerns\HasUuids::class]) => 'uuid',
+            default => 'string',
+        };
     }
 
     private function userModel(): ?\Illuminate\Database\Eloquent\Model

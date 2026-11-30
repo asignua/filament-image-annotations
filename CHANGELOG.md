@@ -7,6 +7,9 @@ All notable changes to `asignua/filament-image-annotations` are documented here.
 - UUID / ULID keys: records keyed by a UUID / ULID (or any string) can be annotated, and a user model with `HasUuids` / `HasUlids` works like an integer one. New installs: `annotatable_id` is a `string(64)` column and `user_id` follows the user model's key type. `ImageAnnotation::$annotatable_id` / `$user_id` are `int|string` (an int for integer keys, as before); new `Support\Keys` (`same()`, `normalize()`, `column()`). Keys are queried as strings (PostgreSQL-safe).
 - New optional migration `change_keys_to_string_on_image_annotations_table` for installs from before 1.5 that need string keys; existing installs with integer columns keep working without it.
 - The suite also runs with UUID user keys (extra CI job).
+- PostgreSQL: `imageAnnotations()` (and `has()` / `withCount()` on it) binds the record key as a string (`Relations\StringKeyMorphMany`), and `annotatable()` / `user()` bind the stored key in the related model's key type — an integer key against the string column failed with `operator does not exist: character varying = integer`.
+- `Keys::normalize()` turns only canonical integers within PHP_INT_MAX into an int (`"000123"` and longer numbers stay strings, `"0"` is 0); new model-aware `Keys::forModel()`.
+- `user_id` of a user model with a string key that is neither `HasUuids` nor `HasUlids` is a `string(64)` column (a native uuid column could not hold it); the upgrade migration retypes an integer `user_id` to `uuid` on PostgreSQL too.
 
 ## v1.4.0 - 2026-11-10
 

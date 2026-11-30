@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Asignua\FilamentImageAnnotations\Models;
 
 use Asignua\FilamentImageAnnotations\Casts\UnescapedJson;
+use Asignua\FilamentImageAnnotations\Relations\ModelKeyBelongsTo;
+use Asignua\FilamentImageAnnotations\Relations\ModelKeyMorphTo;
 use Asignua\FilamentImageAnnotations\Support\Keys;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -97,5 +100,43 @@ class ImageAnnotation extends Model
             ?? throw new RuntimeException('No user model: set filament-image-annotations.user_model.');
 
         return $this->belongsTo($model, 'user_id');
+    }
+
+    /**
+     * The stored keys read back model-unaware ("42" → 42); the relations bind them in the key type of the model they
+     * lead to (PostgreSQL does not compare a varchar key with an integer).
+     *
+     * @template TRelatedModel of Model
+     * @template TDeclaringModel of Model
+     *
+     * @param Builder<TRelatedModel> $query
+     * @param TDeclaringModel        $parent
+     * @param string                 $foreignKey
+     * @param string                 $ownerKey
+     * @param string                 $type
+     * @param string                 $relation
+     *
+     * @return ModelKeyMorphTo<TRelatedModel, TDeclaringModel>
+     */
+    protected function newMorphTo(Builder $query, Model $parent, $foreignKey, $ownerKey, $type, $relation)
+    {
+        return new ModelKeyMorphTo($query, $parent, $foreignKey, $ownerKey, $type, $relation);
+    }
+
+    /**
+     * @template TRelatedModel of Model
+     * @template TDeclaringModel of Model
+     *
+     * @param Builder<TRelatedModel> $query
+     * @param TDeclaringModel        $child
+     * @param string                 $foreignKey
+     * @param string                 $ownerKey
+     * @param string                 $relation
+     *
+     * @return ModelKeyBelongsTo<TRelatedModel, TDeclaringModel>
+     */
+    protected function newBelongsTo(Builder $query, Model $child, $foreignKey, $ownerKey, $relation)
+    {
+        return new ModelKeyBelongsTo($query, $child, $foreignKey, $ownerKey, $relation);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Asignua\FilamentImageAnnotations\Concerns;
 
 use Asignua\FilamentImageAnnotations\Models\ImageAnnotation;
+use Asignua\FilamentImageAnnotations\Relations\StringKeyMorphMany;
 use Asignua\FilamentImageAnnotations\Support\Keys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -34,10 +35,15 @@ trait HasImageAnnotations
     }
 
     /**
-     * @return MorphMany<ImageAnnotation, $this>
+     * Binds the record key as a string, lazy and eager: `annotatable_id` is a string column since 1.5, and PostgreSQL
+     * does not compare it with an integer ({@see StringKeyMorphMany}).
+     *
+     * @return StringKeyMorphMany<ImageAnnotation, $this>
      */
     public function imageAnnotations(): MorphMany
     {
-        return $this->morphMany(ImageAnnotation::class, 'annotatable');
+        $instance = $this->newRelatedInstance(ImageAnnotation::class);
+
+        return new StringKeyMorphMany($instance->newQuery(), $this, $instance->qualifyColumn('annotatable_type'), $instance->qualifyColumn('annotatable_id'), $this->getKeyName());
     }
 }

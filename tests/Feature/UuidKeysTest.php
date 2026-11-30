@@ -47,10 +47,10 @@ class UuidKeysTest extends TestCase
 
         if (User::usesUuidKeys()) {
             $this->assertIsString(User::factory()->create()->getKey());
-            $this->assertNotContains($userType, ['integer', 'bigint', 'int']);
+            $this->assertNotContains($userType, ['integer', 'bigint', 'int', 'int8']);
         } else {
             $this->assertIsInt(User::factory()->create()->getKey());
-            $this->assertContains($userType, ['integer', 'bigint', 'int']);
+            $this->assertContains($userType, ['integer', 'bigint', 'int', 'int8']);
         }
     }
 
@@ -93,28 +93,93 @@ class UuidKeysTest extends TestCase
     {
         $this->assertSame(42, Keys::normalize('42'));
         $this->assertSame(42, Keys::normalize(42));
+        $this->assertSame(0, Keys::normalize('0'));
+        $this->assertSame('000123', Keys::normalize('000123'));
+        $this->assertSame(PHP_INT_MAX, Keys::normalize((string) PHP_INT_MAX));
+        $this->assertSame('9223372036854775808', Keys::normalize('9223372036854775808'));
         $this->assertSame('01J9Z7Y8X6W5V4T3S2R1Q0P9N8', Keys::normalize('01J9Z7Y8X6W5V4T3S2R1Q0P9N8'));
         $this->assertNull(Keys::normalize(''));
-        $this->assertNull(Keys::normalize(0));
         $this->assertNull(Keys::normalize(['x']));
         $this->assertTrue(Keys::same(42, '42'));
         $this->assertFalse(Keys::same(null, null));
         $this->assertSame('42', Keys::column(42));
     }
 
+    public function test_model_aware_keys(): void
+    {
+        $int = new MigrationIntUser;
+        $string = new MigrationStringUser;
+
+        // A 19-digit key of an integer model.
+        $this->assertSame(PHP_INT_MAX, Keys::forModel($int, (string) PHP_INT_MAX));
+        $this->assertSame(42, Keys::forModel($int, '42'));
+        $this->assertSame(42, Keys::forModel($int, 42));
+        $this->assertNull(Keys::forModel($int, '000123'));
+        $this->assertNull(Keys::forModel($int, '9223372036854775808'));
+        $this->assertNull(Keys::forModel($int, 'abc'));
+        $this->assertNull(Keys::forModel($int, ['x']));
+
+        // A string key is never turned into an int.
+        $this->assertSame('000123', Keys::forModel($string, '000123'));
+        $this->assertSame('42', Keys::forModel($string, '42'));
+        $this->assertSame('42', Keys::forModel($string, 42));
+        $this->assertNull(Keys::forModel($string, str_repeat('a', 65)));
+        $this->assertNull(Keys::forModel($string, new \stdClass));
+        $this->assertSame('42', Keys::forModel(MigrationStringUser::class, '42'));
+    }
+
     public function test_the_user_key_type_follows_the_model(): void
     {
         $types = [];
 
-        foreach ([MigrationIntUser::class => 'int', MigrationUuidUser::class => 'uuid', MigrationUlidUser::class => 'ulid'] as $model => $expected) {
+        foreach ([MigrationIntUser::class => 'int', MigrationUuidUser::class => 'uuid', MigrationUlidUser::class => 'ulid', MigrationStringUser::class => 'string'] as $model => $expected) {
             config(['filament-image-annotations.user_model' => $model]);
-            $migration = include __DIR__.'/../../database/migrations/create_image_annotations_table.php.stub';
-            /** @var Model $user */
-            $user = (new ReflectionMethod($migration, 'userModel'))->invoke($migration);
-            $types[$expected] = (new Blueprint(DB::connection(), 'x'))->foreignIdFor($user, 'user_id')->get('type');
+
+            foreach (['create_image_annotations_table', 'change_keys_to_string_on_image_annotations_table'] as $stub) {
+                $migration = include __DIR__.'/../../database/migrations/'.$stub.'.php.stub';
+                /** @var Model|null $user */
+                $user = (new ReflectionMethod($migration, 'userModel'))->invoke($migration);
+                $column = (new ReflectionMethod($migration, 'userColumn'))->invoke($migration, new Blueprint(DB::connection(), 'x'), $user);
+                $types[$stub][$expected] = [$column->get('type'), $column->get('length')];
+            }
         }
 
-        $this->assertSame(['int' => 'bigInteger', 'uuid' => 'uuid', 'ulid' => 'char'], $types);
+        foreach ($types as $stub => $byModel) {
+            $this->assertSame(['int' => ['bigInteger', null], 'uuid' => ['uuid', null], 'ulid' => ['char', 26], 'string' => ['string', 64]], $byModel, $stub);
+        }
+    }
+
+    public function test_relations_bind_keys_of_the_host_model_type(): void
+    {
+        $user = User::factory()->create();
+        $post = Post::create(['user_id' => $user->getKey(), 'photo' => 'posts/a.png']);
+        $photo = Photo::create(['path' => 'photos/a.png']);
+        ImageAnnotations::store()->save(new ModelPathImageSource($post, 'posts/a.png', 'public'), $user, $this->layer());
+        ImageAnnotations::store()->save(new ModelPathImageSource($photo, 'photos/a.png', 'public'), $user, $this->layer());
+
+        // Lazy: the integer key is bound as a string.
+        $relation = $post->imageAnnotations();
+        $this->assertSame([(string) $post->getKey()], array_values(array_filter($relation->getBindings(), static fn (mixed $value): bool => $value !== $post->getMorphClass())));
+        $this->assertCount(1, $post->imageAnnotations);
+
+        // Eager: whereIn with string bindings, not whereIntegerInRaw.
+        DB::enableQueryLog();
+        $posts = Post::query()->with('imageAnnotations')->get();
+        $eager = collect(DB::getQueryLog())->last();
+        DB::disableQueryLog();
+        $this->assertCount(1, $posts->firstOrFail()->imageAnnotations);
+        $this->assertContains((string) $post->getKey(), $eager['bindings']);
+        $this->assertCount(1, Photo::query()->with('imageAnnotations')->firstOrFail()->imageAnnotations);
+        $this->assertSame(1, Post::query()->withCount('imageAnnotations')->firstOrFail()->image_annotations_count);
+        $this->assertSame(1, Photo::query()->whereHas('imageAnnotations')->count());
+
+        // Back to the record and the user, lazy and eager.
+        foreach (ImageAnnotation::query()->get() as $row) {
+            $this->assertNotNull($row->annotatable);
+            $this->assertTrue($row->user?->is($user));
+        }
+
+        $this->assertCount(2, ImageAnnotation::query()->with(['annotatable', 'user'])->get()->filter(fn (ImageAnnotation $row): bool => $row->annotatable !== null && $row->user !== null));
     }
 
     public function test_the_upgrade_migration_turns_an_old_table_into_string_keys(): void
@@ -138,7 +203,7 @@ class UuidKeysTest extends TestCase
         $upgrade->up();
 
         $this->assertContains(Schema::getColumnType('legacy_annotations', 'annotatable_id'), ['varchar', 'string']);
-        $this->assertNotContains(Schema::getColumnType('legacy_annotations', 'user_id'), ['integer', 'bigint', 'int']);
+        $this->assertNotContains(Schema::getColumnType('legacy_annotations', 'user_id'), ['integer', 'bigint', 'int', 'int8']);
         $this->assertSame(['annotatable_type', 'annotatable_id'], array_values(array_filter(
             array_map(fn (array $index): array => $index['columns'], Schema::getIndexes('legacy_annotations')),
             fn (array $columns): bool => $columns === ['annotatable_type', 'annotatable_id'],
@@ -159,7 +224,7 @@ class UuidKeysTest extends TestCase
         (include __DIR__.'/../../database/migrations/change_keys_to_string_on_image_annotations_table.php.stub')->up();
 
         $this->assertContains(Schema::getColumnType('legacy_annotations', 'annotatable_id'), ['varchar', 'string']);
-        $this->assertContains(Schema::getColumnType('legacy_annotations', 'user_id'), ['integer', 'bigint', 'int']);
+        $this->assertContains(Schema::getColumnType('legacy_annotations', 'user_id'), ['integer', 'bigint', 'int', 'int8']);
     }
 }
 
@@ -176,4 +241,14 @@ class MigrationUuidUser extends Model
 class MigrationUlidUser extends Model
 {
     use HasUlids;
+}
+
+/**
+ * A string key that is neither a UUID nor a ULID.
+ */
+class MigrationStringUser extends Model
+{
+    public $incrementing = false;
+
+    protected $keyType = 'string';
 }
