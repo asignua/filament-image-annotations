@@ -279,6 +279,22 @@ One row per image: `annotatable` (morph), `key` (the file path for a file in a c
 own model), `user_id` (the last editor, no foreign key), `shapes` (JSON, written unescaped so Cyrillic text stays
 readable).
 
+**UUID / ULID keys.** Records with integer, UUID and ULID keys can all be annotated: `annotatable_id` is a string column
+(64 characters) since 1.5, and `user_id` takes its type from the user model (`user_model`, or the default auth
+provider's model: bigint, UUID with `HasUuids`, ULID with `HasUlids`), so set that before migrating. On the model both
+read back as an int for integer keys and as the string otherwise; compare keys with `Support\Keys::same()`.
+
+**Upgrading to 1.5.** An install made before 1.5 keeps working as it is. Only if you annotate records keyed by a UUID /
+ULID, or your user model has such a key, publish and run the new optional migration
+`change_keys_to_string_on_image_annotations_table`: it turns `annotatable_id` into a string (existing ids stay, `42` →
+`"42"`) and `user_id` into the user model's key type when that is not an integer. It does nothing on a table that
+already has those columns.
+
+```bash
+php artisan vendor:publish --tag=filament-image-annotations-migrations   # the migrations you already have are kept
+php artisan migrate
+```
+
 ```json
 {
   "v": 1,

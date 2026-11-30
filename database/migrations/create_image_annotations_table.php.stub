@@ -10,24 +10,40 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create(config('filament-image-annotations.table', 'image_annotations'), function (Blueprint $table): void {
+        $user = $this->userModel();
+
+        Schema::create(config('filament-image-annotations.table', 'image_annotations'), function (Blueprint $table) use ($user): void {
             $table->id();
             $table->ulid('ulid')->unique();
-            $table->morphs('annotatable');
+            // The annotated record: its key is a string, so integer, UUID and ULID keys all fit (any host model).
+            $table->string('annotatable_type');
+            $table->string('annotatable_id', 64);
+            $table->index(['annotatable_type', 'annotatable_id']);
             // The file path when the image is a path in a model column rather than a model of its own.
             $table->string('key', 512)->nullable();
-            // No foreign key: the host's user table is unknown.
-            $table->foreignId('user_id')->nullable();
+            // No foreign key (the host's user table may live elsewhere); the type follows the user model: bigint, UUID
+            // (HasUuids / a string key) or ULID (HasUlids).
+            $user !== null ? $table->foreignIdFor($user, 'user_id')->nullable() : $table->foreignId('user_id')->nullable();
             $table->json('shapes');
             $table->timestamps();
 
             // No index on `key`: (type 255 + id + key 512) × 4 bytes of utf8mb4 is over the 3072-byte limit of MySQL /
-            // MariaDB (error 1071). The morphs() index already narrows a lookup to one record's few layers.
+            // MariaDB (error 1071). The (type, id) index already narrows a lookup to one record's few layers.
         });
     }
 
     public function down(): void
     {
         Schema::dropIfExists(config('filament-image-annotations.table', 'image_annotations'));
+    }
+
+    private function userModel(): ?\Illuminate\Database\Eloquent\Model
+    {
+        /** @var class-string<\Illuminate\Database\Eloquent\Model>|null $model */
+        $model = config('filament-image-annotations.user_model')
+            ?? config('auth.providers.'.config('auth.guards.'.config('auth.defaults.guard').'.provider').'.model');
+
+        // No user model configured: an integer column, as before.
+        return is_string($model) && class_exists($model) ? new $model : null;
     }
 };

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Workbench\App\Models\User;
 
 return new class extends Migration
 {
@@ -15,8 +16,11 @@ return new class extends Migration
             Schema::drop('users');
         }
 
-        Schema::create('users', function (Blueprint $table): void {
-            $table->id();
+        // FILAMENT_IMAGE_ANNOTATIONS_TEST_USER_KEY=uuid: users keyed by a UUID (the suite runs both ways).
+        $uuid = User::usesUuidKeys();
+
+        Schema::create('users', function (Blueprint $table) use ($uuid): void {
+            $uuid ? $table->uuid('id')->primary() : $table->id();
             $table->string('name');
             $table->string('email')->unique();
             $table->string('password');
@@ -27,7 +31,7 @@ return new class extends Migration
 
         Schema::create('posts', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('user_id')->nullable();
+            $table->foreignIdFor(User::class, 'user_id')->nullable();
             $table->string('title')->nullable();
             $table->string('photo')->nullable();
             $table->timestamps();
@@ -38,6 +42,13 @@ return new class extends Migration
             $table->string('photo')->nullable();
             $table->string('image')->nullable();
             $table->softDeletes();
+            $table->timestamps();
+        });
+
+        // A record with a UUID key and an image path in a column.
+        Schema::create('photos', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->string('path')->nullable();
             $table->timestamps();
         });
     }

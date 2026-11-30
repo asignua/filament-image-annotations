@@ -33,7 +33,7 @@ class ImageAnnotationsServiceProvider extends PackageServiceProvider
             ->hasConfigFile()
             ->hasTranslations()
             ->hasViews()
-            ->hasMigration('create_image_annotations_table');
+            ->hasMigrations(['create_image_annotations_table', 'change_keys_to_string_on_image_annotations_table']);
     }
 
     public function packageRegistered(): void

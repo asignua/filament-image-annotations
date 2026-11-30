@@ -13,7 +13,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
  * Guarded by PostPolicy: only its author may view and update it. Holds media and a path column.
  *
  * @property int $id
- * @property int|null $user_id
+ * @property int|string|null $user_id
  * @property string|null $title
  * @property string|null $photo
  */

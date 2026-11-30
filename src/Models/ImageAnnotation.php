@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Asignua\FilamentImageAnnotations\Models;
 
 use Asignua\FilamentImageAnnotations\Casts\UnescapedJson;
+use Asignua\FilamentImageAnnotations\Support\Keys;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -17,9 +19,9 @@ use RuntimeException;
  * @property int $id
  * @property string $ulid
  * @property string $annotatable_type
- * @property int $annotatable_id
+ * @property int|string $annotatable_id an int for integer keys, a UUID / ULID string as is
  * @property string|null $key
- * @property int|null $user_id
+ * @property int|string|null $user_id
  * @property array{v: int, items: list<array<string, mixed>>}|null $shapes
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -46,8 +48,34 @@ class ImageAnnotation extends Model
     {
         return [
             'shapes' => UnescapedJson::class,
-            'user_id' => 'integer',
         ];
+    }
+
+    /**
+     * The annotated record's key: an int for integer keys, a UUID / ULID string as is. Written as a string, which
+     * fits the string column of 1.5 and the integer column of older installs alike.
+     *
+     * @return Attribute<int|string|null, int|string|null>
+     */
+    protected function annotatableId(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): int|string|null => Keys::normalize($value),
+            set: fn (int|string|null $value): ?string => Keys::column($value),
+        );
+    }
+
+    /**
+     * The last editor's key: an int for integer user keys, a UUID / ULID string as is.
+     *
+     * @return Attribute<int|string|null, int|string|null>
+     */
+    protected function userId(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): int|string|null => Keys::normalize($value),
+            set: fn (int|string|null $value): ?string => Keys::column($value),
+        );
     }
 
     /**

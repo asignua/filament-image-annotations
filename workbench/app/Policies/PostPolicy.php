@@ -11,11 +11,11 @@ class PostPolicy
 {
     public function view(Authenticatable $user, Post $post): bool
     {
-        return $post->user_id === $user->getAuthIdentifier();
+        return (string) $post->user_id === (string) $user->getAuthIdentifier();
     }
 
     public function update(Authenticatable $user, Post $post): bool
     {
-        return $post->user_id === $user->getAuthIdentifier();
+        return (string) $post->user_id === (string) $user->getAuthIdentifier();
     }
 }

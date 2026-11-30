@@ -102,7 +102,8 @@ class AnnotationStore
 
         return ImageAnnotation::query()
             ->where('annotatable_type', $owner->getMorphClass())
-            ->where('annotatable_id', $owner->getKey())
+            // As a string: the column is one since 1.5 (PostgreSQL does not compare varchar with an integer).
+            ->where('annotatable_id', Keys::column($owner->getKey()))
             ->when(
                 $key === null,
                 fn (Builder $query) => $query->whereNull('key'),

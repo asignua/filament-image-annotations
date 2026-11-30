@@ -51,7 +51,7 @@ class AnnotationStoreTest extends TestCase
         return User::factory()->create();
     }
 
-    private function media(?int $ownerId = null, string $name = 'a.png'): Media
+    private function media(int|string|null $ownerId = null, string $name = 'a.png'): Media
     {
         // A post is guarded by its policy (author only); a note has none.
         $post = $ownerId === null ? Note::create() : Post::create(['user_id' => $ownerId]);

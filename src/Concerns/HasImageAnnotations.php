@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Asignua\FilamentImageAnnotations\Concerns;
 
 use Asignua\FilamentImageAnnotations\Models\ImageAnnotation;
+use Asignua\FilamentImageAnnotations\Support\Keys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
@@ -24,7 +25,11 @@ trait HasImageAnnotations
                 return;
             }
 
-            $model->imageAnnotations()->delete();
+            // The key as a string: `annotatable_id` is a string column since 1.5 (PostgreSQL does not compare it with an int).
+            ImageAnnotation::query()
+                ->where('annotatable_type', $model->getMorphClass())
+                ->where('annotatable_id', Keys::column($model->getKey()))
+                ->delete();
         });
     }
 

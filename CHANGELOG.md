@@ -2,6 +2,12 @@
 
 All notable changes to `asignua/filament-image-annotations` are documented here.
 
+## v1.5.0 - 2026-11-30
+
+- UUID / ULID keys: records keyed by a UUID / ULID (or any string) can be annotated, and a user model with `HasUuids` / `HasUlids` works like an integer one. New installs: `annotatable_id` is a `string(64)` column and `user_id` follows the user model's key type. `ImageAnnotation::$annotatable_id` / `$user_id` are `int|string` (an int for integer keys, as before); new `Support\Keys` (`same()`, `normalize()`, `column()`). Keys are queried as strings (PostgreSQL-safe).
+- New optional migration `change_keys_to_string_on_image_annotations_table` for installs from before 1.5 that need string keys; existing installs with integer columns keep working without it.
+- The suite also runs with UUID user keys (extra CI job).
+
 ## v1.4.0 - 2026-11-10
 
 - Requires Filament ^5.11.2; replaced deprecated Filament API calls: none needed in code (phpstan deprecation scan clean; constraint raised, dev media-library plugin too).
