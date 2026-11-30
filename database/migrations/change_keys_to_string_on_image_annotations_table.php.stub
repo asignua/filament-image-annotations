@@ -26,6 +26,16 @@ return new class extends Migration
         // named users of an integer user table, never a UUID user) are cleared.
         $uuidOnPostgres = $changeUser && $this->userKeyKind($user) === 'uuid' && Schema::getConnection()->getDriverName() === 'pgsql';
 
+        // MariaDB 10.7+ (the `mariadb` driver) has a native uuid type and refuses to change an integer column to it, even
+        // when every value is NULL: the old integer ids are cleared and the column goes through char(36) to uuid.
+        if ($changeUser && $this->userKeyKind($user) === 'uuid' && $this->isMaria()) {
+            Schema::getConnection()->table($this->tableName())->whereNotNull('user_id')->update(['user_id' => null]);
+
+            Schema::table($this->tableName(), function (Blueprint $table): void {
+                $table->char('user_id', 36)->nullable()->change();
+            });
+        }
+
         Schema::table($this->tableName(), function (Blueprint $table) use ($user, $changeUser, $uuidOnPostgres): void {
             if (!$this->isString('annotatable_id')) {
                 $table->string('annotatable_id', 64)->change();
@@ -45,6 +55,16 @@ return new class extends Migration
     public function down(): void
     {
         // Keys that are not numbers (UUID / ULID) would not survive the way back; leave the columns as they are.
+    }
+
+    /**
+     * The `mariadb` driver, or the `mysql` driver connected to a MariaDB server.
+     */
+    private function isMaria(): bool
+    {
+        $connection = Schema::getConnection();
+
+        return $connection instanceof \Illuminate\Database\MySqlConnection && $connection->isMaria();
     }
 
     private function isString(string $column): bool

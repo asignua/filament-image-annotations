@@ -137,6 +137,8 @@ class ImageAnnotation extends Model
      */
     protected function newBelongsTo(Builder $query, Model $child, $foreignKey, $ownerKey, $relation)
     {
-        return new ModelKeyBelongsTo($query, $child, $foreignKey, $ownerKey, $relation);
+        // whereHasMorph('annotatable', …) builds a belongsTo() on `annotatable_id` per type: a string column against the
+        // host's integer / uuid key.
+        return (new ModelKeyBelongsTo($query, $child, $foreignKey, $ownerKey, $relation))->compareAsText($foreignKey === 'annotatable_id');
     }
 }

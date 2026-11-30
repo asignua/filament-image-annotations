@@ -10,6 +10,9 @@ All notable changes to `asignua/filament-image-annotations` are documented here.
 - PostgreSQL: `imageAnnotations()` (and `has()` / `withCount()` on it) binds the record key as a string (`Relations\StringKeyMorphMany`), and `annotatable()` / `user()` bind the stored key in the related model's key type — an integer key against the string column failed with `operator does not exist: character varying = integer`.
 - `Keys::normalize()` turns only canonical integers within PHP_INT_MAX into an int (`"000123"` and longer numbers stay strings, `"0"` is 0); new model-aware `Keys::forModel()`.
 - `user_id` of a user model with a string key that is neither `HasUuids` nor `HasUlids` is a `string(64)` column (a native uuid column could not hold it); the upgrade migration retypes an integer `user_id` to `uuid` on PostgreSQL too.
+- `Keys::normalize()` gives null for a negative int (`"-5"` stays a string); `Keys::forModel()` trims a string, and for a `HasUuids` / `HasUlids` model takes only a UUID / ULID, in lower case (a hand-typed upper-case UUID matches what PostgreSQL hands back; an integer or other string finds nothing instead of a PostgreSQL error).
+- PostgreSQL: `ImageAnnotation::whereHasMorph('annotatable', …)` compares `annotatable_id` with the record key as text (`Relations\ModelKeyBelongsTo::compareAsText()`); it failed with `operator does not exist: character varying = bigint` (or `= uuid`).
+- MariaDB 10.7+ (native `uuid` type): the upgrade migration clears the old integer `user_id` values and goes through `char(36)` to `uuid` — MariaDB refuses to change an integer column to `uuid` directly, even when every value is NULL.
 
 ## v1.4.0 - 2026-11-10
 

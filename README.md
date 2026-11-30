@@ -286,7 +286,8 @@ that before migrating. On the model both read back as an int for a canonical int
 the string otherwise; compare keys with `Support\Keys::same()`, and turn an outside key into a model's key type with
 `Support\Keys::forModel()`. `HasImageAnnotations::imageAnnotations()` binds the record key as a string, lazy and eager
 (`Relations\StringKeyMorphMany`), so integer-keyed records work on PostgreSQL too, which does not compare a varchar
-column with an integer. If you define a relation to `ImageAnnotation` yourself, build it the same way:
+column with an integer; the inverse `ImageAnnotation::whereHasMorph('annotatable', …)` compares the keys as text there
+on its own. If you define a relation to `ImageAnnotation` yourself, build it the same way:
 
 ```php
 use Asignua\FilamentImageAnnotations\Models\ImageAnnotation;
@@ -304,8 +305,8 @@ public function annotations(): StringKeyMorphMany
 ULID, or your user model has such a key, publish and run the new optional migration
 `change_keys_to_string_on_image_annotations_table`: it turns `annotatable_id` into a string (existing ids stay, `42` →
 `"42"`) and `user_id` into the user model's key type when that is not an integer. It does nothing on a table that
-already has those columns. On PostgreSQL an integer `user_id` cannot be cast to `uuid`: for a `HasUuids` user model the
-old integer ids (which named users of an integer user table) are cleared.
+already has those columns. PostgreSQL and MariaDB 10.7+ cannot turn an integer `user_id` into `uuid`: there, for a
+`HasUuids` user model, the old integer ids (which named users of an integer user table) are cleared.
 
 ```bash
 php artisan vendor:publish --tag=filament-image-annotations-migrations   # the migrations you already have are kept

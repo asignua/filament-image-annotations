@@ -100,6 +100,9 @@ class UuidKeysTest extends TestCase
         $this->assertSame('01J9Z7Y8X6W5V4T3S2R1Q0P9N8', Keys::normalize('01J9Z7Y8X6W5V4T3S2R1Q0P9N8'));
         $this->assertNull(Keys::normalize(''));
         $this->assertNull(Keys::normalize(['x']));
+        $this->assertNull(Keys::normalize(-5));
+        $this->assertSame('-5', Keys::normalize('-5'));
+        $this->assertSame(42, Keys::normalize(' 42 '));
         $this->assertTrue(Keys::same(42, '42'));
         $this->assertFalse(Keys::same(null, null));
         $this->assertSame('42', Keys::column(42));
@@ -126,6 +129,22 @@ class UuidKeysTest extends TestCase
         $this->assertNull(Keys::forModel($string, str_repeat('a', 65)));
         $this->assertNull(Keys::forModel($string, new \stdClass));
         $this->assertSame('42', Keys::forModel(MigrationStringUser::class, '42'));
+
+        // Trimmed; a negative number is no key of an integer model.
+        $this->assertSame(42, Keys::forModel($int, ' 42 '));
+        $this->assertNull(Keys::forModel($int, -5));
+        $this->assertNull(Keys::forModel($int, '-5'));
+        $this->assertSame('000123', Keys::forModel($string, ' 000123 '));
+
+        // A HasUuids / HasUlids key takes only a UUID / ULID, in lower case (a hand-typed upper-case UUID matches what
+        // PostgreSQL hands back; HasUlids writes lower case).
+        $uuid = '0195f8a0-7a3b-7c1e-9f00-0123456789ab';
+        $this->assertSame($uuid, Keys::forModel(new MigrationUuidUser, ' '.strtoupper($uuid).' '));
+        $this->assertNull(Keys::forModel(new MigrationUuidUser, '42'));
+        $this->assertNull(Keys::forModel(new MigrationUuidUser, 42));
+        $this->assertNull(Keys::forModel(new MigrationUuidUser, '01J9Z7Y8X6W5V4T3S2R1Q0P9N8'));
+        $this->assertSame('01j9z7y8x6w5v4t3s2r1q0p9n8', Keys::forModel(new MigrationUlidUser, '01J9Z7Y8X6W5V4T3S2R1Q0P9N8'));
+        $this->assertNull(Keys::forModel(new MigrationUlidUser, $uuid));
     }
 
     public function test_the_user_key_type_follows_the_model(): void
@@ -180,6 +199,33 @@ class UuidKeysTest extends TestCase
         }
 
         $this->assertCount(2, ImageAnnotation::query()->with(['annotatable', 'user'])->get()->filter(fn (ImageAnnotation $row): bool => $row->annotatable !== null && $row->user !== null));
+
+        // The inverse existence query, per host type.
+        $this->assertSame(1, ImageAnnotation::query()->whereHasMorph('annotatable', [Post::class])->count());
+        $this->assertSame(1, ImageAnnotation::query()->whereHasMorph('annotatable', [Photo::class], fn ($query) => $query->whereKey($photo->getKey()))->count());
+        $this->assertSame(2, ImageAnnotation::query()->whereHas('user')->count());
+    }
+
+    public function test_inverse_existence_queries_compare_the_record_key_as_text_on_postgres(): void
+    {
+        // SQL only, nothing connects: PostgreSQL compares neither varchar with bigint nor varchar with uuid.
+        config(['database.connections.pgsql_sql' => ['driver' => 'pgsql', 'host' => '127.0.0.1', 'database' => 'x', 'username' => 'x', 'password' => '', 'prefix' => '']]);
+        $table = $this->table();
+
+        foreach ([Post::class => 'posts', Photo::class => (new Photo)->getTable()] as $class => $hostTable) {
+            $sql = ImageAnnotation::on('pgsql_sql')->whereHasMorph('annotatable', [$class])->toSql();
+            $this->assertStringContainsString('cast("'.$table.'"."annotatable_id" as varchar) = cast("'.$hostTable.'"."id" as varchar)', $sql, $class);
+        }
+
+        // user_id is typed after the user model: compared as it is.
+        $sql = ImageAnnotation::on('pgsql_sql')->whereHas('user')->toSql();
+        $this->assertStringNotContainsString('cast(', $sql);
+        $this->assertStringContainsString('"'.$table.'"."user_id" = ', $sql);
+
+        // Other databases convert on their own.
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            $this->assertStringNotContainsString('cast(', ImageAnnotation::query()->whereHasMorph('annotatable', [Post::class])->toSql());
+        }
     }
 
     public function test_the_upgrade_migration_turns_an_old_table_into_string_keys(): void
@@ -209,6 +255,65 @@ class UuidKeysTest extends TestCase
             fn (array $columns): bool => $columns === ['annotatable_type', 'annotatable_id'],
         ))[0] ?? null);
         $this->assertSame(42, ImageAnnotation::query()->firstOrFail()->annotatable_id);
+    }
+
+    public function test_the_upgrade_migration_retypes_a_user_column_holding_integers_for_uuid_users(): void
+    {
+        config(['filament-image-annotations.table' => 'legacy_annotations', 'filament-image-annotations.user_model' => MigrationUuidUser::class]);
+
+        Schema::create('legacy_annotations', function (Blueprint $table): void {
+            $table->id();
+            $table->ulid('ulid')->unique();
+            $table->morphs('annotatable');
+            $table->string('key', 512)->nullable();
+            $table->foreignId('user_id')->nullable();
+            $table->json('shapes');
+            $table->timestamps();
+        });
+
+        // Integers of the old int cast (0 included); MariaDB and PostgreSQL clear them on the way to uuid.
+        foreach ([0, 5, null] as $i => $userId) {
+            DB::table('legacy_annotations')->insert(['ulid' => 'u'.$i, 'annotatable_type' => 'post', 'annotatable_id' => 42 + $i, 'user_id' => $userId, 'shapes' => '{}']);
+        }
+
+        $upgrade = include __DIR__.'/../../database/migrations/change_keys_to_string_on_image_annotations_table.php.stub';
+        $upgrade->up();
+        $upgrade->up();
+
+        $this->assertNotContains(Schema::getColumnType('legacy_annotations', 'user_id'), ['integer', 'bigint', 'int', 'int8']);
+        $this->assertSame(3, DB::table('legacy_annotations')->count());
+        $uuid = '0198f3a2-7c1e-7d3a-9b2e-5f4a6c8d1e02';
+        DB::table('legacy_annotations')->where('ulid', 'u0')->update(['user_id' => $uuid]);
+        $this->assertSame($uuid, ImageAnnotation::query()->where('ulid', 'u0')->firstOrFail()->user_id);
+    }
+
+    public function test_the_upgrade_migration_recognises_mariadb_by_driver_and_by_server_version(): void
+    {
+        $migration = include __DIR__.'/../../database/migrations/change_keys_to_string_on_image_annotations_table.php.stub';
+        $isMaria = new ReflectionMethod($migration, 'isMaria');
+        $server = function (string $version): \PDO {
+            $pdo = $this->createStub(\PDO::class);
+            $pdo->method('getAttribute')->willReturn($version);
+
+            return $pdo;
+        };
+        $previous = DB::getDefaultConnection();
+
+        try {
+            foreach ([
+                [new \Illuminate\Database\MariaDbConnection($server('11.4.13-MariaDB')), true],
+                [new \Illuminate\Database\MySqlConnection($server('5.5.5-11.4.13-MariaDB-ubu2404')), true],
+                [new \Illuminate\Database\MySqlConnection($server('8.4.7')), false],
+                [new \Illuminate\Database\SQLiteConnection($server('3.46.1')), false],
+            ] as $i => [$connection, $expected]) {
+                DB::extend('maria_probe_'.$i, static fn () => $connection);
+                config(['database.connections.maria_probe_'.$i => ['driver' => 'maria_probe_'.$i]]);
+                DB::setDefaultConnection('maria_probe_'.$i);
+                $this->assertSame($expected, $isMaria->invoke($migration), get_class($connection));
+            }
+        } finally {
+            DB::setDefaultConnection($previous);
+        }
     }
 
     public function test_the_upgrade_migration_keeps_an_integer_user_column_for_integer_users(): void
