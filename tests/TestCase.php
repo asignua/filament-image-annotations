@@ -8,6 +8,7 @@ use Asignua\FilamentImageAnnotations\ImageAnnotations;
 use Asignua\FilamentImageAnnotations\ImageAnnotationsServiceProvider;
 use BladeUI\Heroicons\BladeHeroiconsServiceProvider;
 use BladeUI\Icons\BladeIconsServiceProvider;
+use Carbon\CarbonImmutable;
 use Filament\Actions\ActionsServiceProvider;
 use Filament\Facades\Filament;
 use Filament\FilamentServiceProvider;
@@ -19,6 +20,7 @@ use Filament\Support\SupportServiceProvider;
 use Filament\Tables\TablesServiceProvider;
 use Filament\Widgets\WidgetsServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Gate;
 use Livewire\LivewireServiceProvider;
 use Orchestra\Testbench\TestCase as Orchestra;
@@ -33,8 +35,20 @@ abstract class TestCase extends Orchestra
 {
     use RefreshDatabase;
 
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+
+        Date::useDefault();
+    }
+
     protected function setUp(): void
     {
+        // Apps may opt into immutable dates; CI runs the suite that way too.
+        if (getenv('FILAMENT_TEST_IMMUTABLE_DATES') === '1') {
+            Date::use(CarbonImmutable::class);
+        }
+
         parent::setUp();
 
         Filament::setCurrentPanel('admin');
